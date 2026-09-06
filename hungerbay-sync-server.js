@@ -40,6 +40,11 @@ const D1_API_TOKEN = String(process.env.SYNC_API_TOKEN || '').trim();
 // VAPID_PUBLIC_KEY/VAPID_PRIVATE_KEY in the environment for a stable identity
 // across deploys instead of relying on this file).
 const VAPID_FILE = path.resolve(process.env.VAPID_KEYS_FILE || './vapid-keys.json');
+// Web Push requires a "subject" identifying who's sending notifications —
+// either a mailto: address or a URL. Defaults to the site URL; override with
+// VAPID_SUBJECT=mailto:you@example.com in the environment if you'd rather
+// push services be able to reach you directly about delivery issues.
+const VAPID_SUBJECT = process.env.VAPID_SUBJECT || 'https://buddiesandbites.github.io';
 
 // Same value as the D1 Worker's STAFF_API_KEY / the login page's D1_STAFF_KEY.
 // Gates this server's own HTTP endpoints (sync trigger, HungerBay status
