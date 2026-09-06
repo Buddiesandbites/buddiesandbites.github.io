@@ -148,12 +148,14 @@ class D1QuerySnapshot {
 }
 
 class D1Query {
-  constructor(collection) { this.collection = collection; this._limit = 100; this._where = null; }
+  constructor(collection) { this.collection = collection; this._limit = 100; this._where = null; this._currentOnly = false; }
   limit(n) { this._limit = Math.min(Math.max(Number(n) || 100, 1), 500); return this; }
   orderBy() { return this; }
   where(field, op, value) { this._where = { field, op, value }; return this; }
+  currentOnly(enabled = true) { this._currentOnly = !!enabled; return this; }
   async get() {
-    const body = await d1Request(`/api/${encodeURIComponent(this.collection.name)}?limit=${this._limit}`);
+    const params = `limit=${this._limit}${this._currentOnly ? '&current=1' : ''}`;
+    const body = await d1Request(`/api/${encodeURIComponent(this.collection.name)}?${params}`);
     let documents = body.documents || [];
     if (this._where && this._where.op === '==') {
       documents = documents.filter(d => d.data && d.data[this._where.field] === this._where.value);
@@ -644,7 +646,13 @@ async function sendPushToAll(event, o) {
 let pushInitialized = false;
 async function scanPushEvents() {
   if (!db) return;
-  const snap = await db.collection('orders').limit(500).get();
+  // Only ever needs new/undelivered orders and ones delivered very recently
+  // (to catch "due" notifications) — never old history. Without currentOnly()
+  // this was pulling up to 500 rows from the *entire* order history every
+  // PUSH_SCAN_MS (10s), including old migrated/chunked documents, which was
+  // both burning through the D1 daily row-read allowance and occasionally
+  // triggering "Worker exceeded CPU time limit" errors on broken legacy rows.
+  const snap = await db.collection('orders').currentOnly().limit(500).get();
   const now = Date.now();
   let newCount = 0, dueCount = 0;
 
