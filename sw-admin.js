@@ -30,15 +30,16 @@ self.addEventListener('push', event => {
     if(await notifyVisibleClients(d)) return;
 
     const isDue=d.event==='due';
-    const title=isDue?'🚚 DELIVERY TIME REACHED':'🔔 NEW ORDER';
+    const isAlert=d.event==='sync_alert';
+    const title=isAlert ? (d.title || '⚠️ Sync alert') : (isDue?'🚚 DELIVERY TIME REACHED':'🔔 NEW ORDER');
     const order=d.orderNumber || d.hungerbayOrderId || '';
     const customer=d.customerName || 'Customer';
     const item=d.description || d.flavour || 'New order';
-    const body=order ? `#${order} · ${customer} · ${item}` : `${customer} · ${item}`;
+    const body=isAlert ? (d.body || 'Check the ledger — something needs attention.') : (order ? `#${order} · ${customer} · ${item}` : `${customer} · ${item}`);
 
     await self.registration.showNotification(title,{
       body,
-      tag:`bnb-${d.event || 'order'}-${d.orderId || order}`,
+      tag:isAlert ? `bnb-alert-${d.reason||'sync'}` : `bnb-${d.event || 'order'}-${d.orderId || order}`,
       renotify:true,
       requireInteraction:true,
       vibrate:[300,150,300,150,600],

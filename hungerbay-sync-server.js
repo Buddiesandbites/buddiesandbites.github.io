@@ -237,6 +237,41 @@ let hungerBayAuthStatus = {
   error: null
 };
 
+// ---------- Reliability alerts ----------
+// Session expiry and repeated sync failures fail *silently* by default (the
+// poll loop just quietly keeps retrying), which means staff only find out
+// there's a problem when orders stop showing up. These send a push
+// notification to every registered device instead, throttled so a stuck
+// session doesn't spam a notification every polling cycle.
+const ALERT_THROTTLE_MS = 60 * 60 * 1000; // one alert per reason per hour
+let lastAlertAt = { sessionExpired: 0, syncFailing: 0 };
+let syncFailStreak = 0;
+const SYNC_FAIL_ALERT_THRESHOLD = 3;
+
+async function sendAlertPush(reason, title, body) {
+  const now = Date.now();
+  if (now - (lastAlertAt[reason] || 0) < ALERT_THROTTLE_MS) return;
+  lastAlertAt[reason] = now;
+  try {
+    const subscriptions = await getPushSubscriptions();
+    const payload = JSON.stringify({ event: 'sync_alert', reason, title, body, cancelled: 'false' });
+    for (const rec of subscriptions) {
+      try {
+        await webpush.sendNotification(rec.subscription, payload, { TTL: 300 });
+      } catch (err) {
+        const status = err && err.statusCode;
+        if (status === 404 || status === 410) {
+          await db.collection('pushSubscriptions').doc(rec.id).delete().catch(() => {});
+        } else {
+          console.error('[push] alert send failed:', status || '', err.message);
+        }
+      }
+    }
+  } catch (e) {
+    console.error('[push] sendAlertPush failed:', e.message);
+  }
+}
+
 function loadVapidKeys() {
   let keys = null;
   if (process.env.VAPID_PUBLIC_KEY && process.env.VAPID_PRIVATE_KEY) {
@@ -483,6 +518,11 @@ async function ensureLoggedIn(page) {
       checkedAt: new Date().toISOString(),
       error: 'HungerBay session expired. Refresh hungerbay-storage.json from a successful local login.'
     };
+    sendAlertPush(
+      'sessionExpired',
+      '⚠️ HungerBay session expired',
+      'Orders have stopped syncing — please log in to HungerBay again and refresh the session file.'
+    ).catch(() => {});
     throw new Error('HungerBay session expired. Refresh the Render Secret File `hungerbay-storage.json` with a new session from `npm run login`.');
   }
   hungerBayAuthStatus = { state: 'authenticated', checkedAt: new Date().toISOString(), error: null };
@@ -758,10 +798,19 @@ async function runSync() {
     const result = await syncOnce();
     lastRun = { at:new Date().toISOString(), result, error:null };
     console.log('[sync]', lastRun);
+    syncFailStreak = 0;
     return result;
   } catch (e) {
     lastRun = { at:new Date().toISOString(), result:null, error:e.message };
     console.error('[sync]', e);
+    syncFailStreak++;
+    if (syncFailStreak >= SYNC_FAIL_ALERT_THRESHOLD) {
+      sendAlertPush(
+        'syncFailing',
+        '⚠️ HungerBay sync failing',
+        `Sync has failed ${syncFailStreak} times in a row. Recent error: ${String(e.message || e).slice(0, 120)}`
+      ).catch(() => {});
+    }
     throw e;
   } finally {
     running = false;

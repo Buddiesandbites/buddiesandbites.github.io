@@ -703,6 +703,10 @@
   if('serviceWorker' in navigator){
     navigator.serviceWorker.addEventListener('message',event=>{
       const d=event.data||{};
+      if(d.type==='BNB_PUSH_ORDER_ALERT' && d.event==='sync_alert' && d.order){
+        toast(d.order.body || d.order.title || '⚠️ Sync alert — check the ledger');
+        return;
+      }
       if(d.type==='BNB_PUSH_ORDER_ALERT' && d.order){
         const o=d.order;
         if(!isCancelled(o) && !isDelivered(o)) showFullScreenOrderAlert(o,d.event||'new');
