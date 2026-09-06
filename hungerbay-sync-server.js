@@ -35,6 +35,12 @@ const PUSH_DUE_GRACE_MS = Number(process.env.PUSH_DUE_GRACE_MS || 5 * 60 * 1000)
 const D1_API_URL = String(process.env.D1_API_URL || 'https://buddiesandbites-d1-api.buddiesandbites.workers.dev').replace(/\/$/, '');
 const D1_API_TOKEN = String(process.env.SYNC_API_TOKEN || '').trim();
 
+// Where generated VAPID keys are cached so subscriptions survive a restart
+// (but NOT a fresh deploy, since Render's disk is ephemeral — set
+// VAPID_PUBLIC_KEY/VAPID_PRIVATE_KEY in the environment for a stable identity
+// across deploys instead of relying on this file).
+const VAPID_FILE = path.resolve(process.env.VAPID_KEYS_FILE || './vapid-keys.json');
+
 // Same value as the D1 Worker's STAFF_API_KEY / the login page's D1_STAFF_KEY.
 // Gates this server's own HTTP endpoints (sync trigger, HungerBay status
 // changes, push registration) so they aren't callable by anyone who finds
