@@ -485,20 +485,20 @@ function extractActionFromResponse(response) {
 }
 
 async function getRecentOrders(page) {
-  // The HungerBay dashboard's own AJAX responses occasionally get invalidated
-  // mid-capture (a Playwright/Chromium timing race — "navigated away from"
-  // errors — not something we can fully prevent when scraping someone else's
-  // live page). One retry within the same cycle absorbs most of these
-  // transient misses before giving up and waiting for the next poll.
-  for (let attempt = 1; attempt <= 2; attempt++) {
-    const rows = await captureOrderRows(page);
-    if (rows.length) return rows;
-    if (attempt === 1) {
-      console.warn('[sync] no rows captured on first attempt, retrying once...');
-      await page.waitForTimeout(1500);
-    }
+  // A dashboard with zero current orders is a completely normal state (quiet
+  // hours, shop just opened, etc.) — it must not be treated as a failure.
+  // The one thing worth a retry is a genuine capture race (Playwright losing
+  // a response body mid-navigation, a known Chromium/CDP timing quirk), so we
+  // give it one extra attempt before accepting "zero" as the real answer.
+  const first = await captureOrderRows(page);
+  if (first.length) return first;
+  console.log('[sync] no rows captured on first attempt, retrying once to rule out a capture race...');
+  await page.waitForTimeout(1500);
+  const second = await captureOrderRows(page);
+  if (!second.length) {
+    console.log('[sync] still 0 rows after retry — treating as "no current orders", not an error');
   }
-  throw new Error('Could not capture any HungerBay order rows from the dashboard');
+  return second;
 }
 
 async function captureOrderRows(page) {
