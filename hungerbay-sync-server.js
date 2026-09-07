@@ -485,6 +485,23 @@ function extractActionFromResponse(response) {
 }
 
 async function getRecentOrders(page) {
+  // The HungerBay dashboard's own AJAX responses occasionally get invalidated
+  // mid-capture (a Playwright/Chromium timing race — "navigated away from"
+  // errors — not something we can fully prevent when scraping someone else's
+  // live page). One retry within the same cycle absorbs most of these
+  // transient misses before giving up and waiting for the next poll.
+  for (let attempt = 1; attempt <= 2; attempt++) {
+    const rows = await captureOrderRows(page);
+    if (rows.length) return rows;
+    if (attempt === 1) {
+      console.warn('[sync] no rows captured on first attempt, retrying once...');
+      await page.waitForTimeout(1500);
+    }
+  }
+  throw new Error('Could not capture any HungerBay order rows from the dashboard');
+}
+
+async function captureOrderRows(page) {
   const captured = [];
   const handler = async response => {
     try {
@@ -515,7 +532,6 @@ async function getRecentOrders(page) {
   }
   const rows = [...byId.values()];
   console.log('[sync] combined HungerBay rows:', rows.length);
-  if (!rows.length) throw new Error('Could not capture any HungerBay order rows from the dashboard');
   return rows;
 }
 
