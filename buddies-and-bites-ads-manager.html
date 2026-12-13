@@ -10,10 +10,10 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="BnB Admin">
 <title>Buddies and Bites — Ads Manager</title>
-<meta name="robots" content="noindex, nofollow, noarchive">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,400;0,9..144,600;0,9..144,700;1,9..144,500&family=DM+Sans:wght@400;500;700&family=Space+Mono:wght@400;700&display=swap" rel="stylesheet">
-<script src="d1-firestore-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
 <style>
   :root{
     --cream:#F7F1E4; --paper:#FFFCF6; --plum:#572516; --plum-light:#7A3B26;
@@ -66,6 +66,8 @@
   .login-card button{ width:100%; padding:13px; border-radius:10px; border:none; background:var(--plum); color:var(--cream); font-weight:700; font-size:14.5px; cursor:pointer; font-family:'DM Sans',sans-serif; }
   .login-error{ color:var(--rust); font-size:12.5px; margin-top:10px; min-height:16px; }
   body.read-only .btn-primary, body.read-only .remove-slide{ display:none !important; }
+.unsaved-bar{ background:#FFF3D6; border:1.5px solid var(--gold); color:#7a5a12; border-radius:10px; padding:10px 12px; font-size:12.5px; font-weight:700; margin-bottom:12px; }
+  .size-note{ font-size:11.5px; color:var(--ink-soft); margin:2px 0 12px; }
 </style>
 
 <script>
@@ -84,7 +86,7 @@
     <h1 class="display">Buddies and Bites</h1>
     <div class="sub">Admin sign in — Ads Manager</div>
     <input type="text" id="loginUser" placeholder="Username" autocomplete="username">
-    <input type="password" id="loginPass" placeholder="Staff API key" autocomplete="off">
+    <input type="password" id="loginPass" placeholder="Password" autocomplete="current-password">
     <button id="loginBtn">Sign in</button>
     <div class="login-error" id="loginError"></div>
   </div>
@@ -106,7 +108,9 @@
   <div class="card">
     <h2>Banner slides</h2>
     <div class="hint">Add up to 3 images. They'll auto-slide on your shop page every few seconds.</div>
+    <div class="unsaved-bar" id="unsavedBar" style="display:none;">⚠️ Unsaved changes — tap “Save banner” below to publish them to your shop page.</div>
     <div id="slidesWrap"></div>
+    <div class="size-note" id="sizeNote"></div>
     <button class="btn btn-primary" id="addSlideBtn" type="button" style="margin-bottom:10px;">+ Add a slide</button>
     <button class="btn btn-primary" id="saveSlidesBtn">Save banner</button>
   </div>
@@ -119,10 +123,18 @@
 <script>
 (function(){
   const $ = (id) => document.getElementById(id);
-  const AUTH_VERIFY_URL = 'https://buddiesandbites-d1-api.buddiesandbites.workers.dev/api/auth/verify';
   const toastEl = $('toast');
   function toast(msg){ toastEl.textContent = msg; toastEl.classList.add('show'); setTimeout(()=>toastEl.classList.remove('show'), 2000); }
 
+  const firebaseConfig = {
+    apiKey: "AIzaSyBajPDaFx1rO1FWcwLpUDSaoKyXPSBsEgc",
+    authDomain: "buddiesandbites-e5f79.firebaseapp.com",
+    projectId: "buddiesandbites-e5f79",
+    storageBucket: "buddiesandbites-e5f79.firebasestorage.app",
+    messagingSenderId: "363392424539",
+    appId: "1:363392424539:web:40fd1a6bab09cdba723d7e"
+  };
+  firebase.initializeApp(firebaseConfig);
   const db = firebase.firestore();
   const adsDoc = db.collection('meta').doc('adsBanner');
 
@@ -174,35 +186,70 @@
         if(!file) return;
         try{
           slides[i].image = await compressImage(file, 800, 0.55);
+          markDirty();
           renderSlides();
         }catch(err){ toast("Couldn't read that photo"); }
       });
       box.querySelector('.remove-slide').addEventListener('click', () => {
         slides.splice(i, 1);
+        markDirty();
         renderSlides();
       });
       wrap.appendChild(box);
     });
+    updateSizeNote();
   }
+
+  // ---------- Unsaved-changes tracking + size check ----------
+  let dirty = false;
+  const MAX_TOTAL_CHARS = 900000; // Firestore documents are limited to ~1 MB
+  function markDirty(){ dirty = true; $('unsavedBar').style.display = 'block'; }
+  function markClean(){ dirty = false; $('unsavedBar').style.display = 'none'; }
+  function totalImageChars(){ return slides.reduce((n, s) => n + (s.image ? s.image.length : 0), 0); }
+  function updateSizeNote(){
+    const kb = Math.round(totalImageChars() / 1024);
+    const limitKb = Math.round(MAX_TOTAL_CHARS / 1024);
+    $('sizeNote').textContent = slides.length ? ('Total banner size: ' + kb + ' KB of about ' + limitKb + ' KB allowed') : '';
+  }
+  window.addEventListener('beforeunload', (e) => { if(dirty){ e.preventDefault(); e.returnValue = ''; } });
 
   $('addSlideBtn').addEventListener('click', () => {
     if(isReadOnly) return;
     if(slides.length >= 3){ toast('Maximum 3 slides'); return; }
     slides.push({ image: null });
+    markDirty();
     renderSlides();
   });
 
   $('saveSlidesBtn').addEventListener('click', async () => {
     if(isReadOnly) return;
     const validSlides = slides.filter(s => s.image);
-    try{
-      await adsDoc.set({ slides: validSlides }, { merge: true });
-      toast('Banner saved');
-    }catch(e){
-      console.error('save ads banner error', e);
-      if(e && e.status === 401){ toast('Staff key missing or invalid — log out and log back in with the correct key'); }
-      else toast('Could not save — check your connection');
+    const total = validSlides.reduce((n, s) => n + s.image.length, 0);
+    if(total > MAX_TOTAL_CHARS){
+      toast('Images are too large together — remove one slide or use simpler pictures');
+      return;
     }
+    const btn = $('saveSlidesBtn');
+    const label = btn.textContent;
+    btn.disabled = true; btn.textContent = 'Saving…';
+    try{
+      await adsDoc.set({ slides: validSlides, updatedAt: Date.now() }, { merge: true });
+      // Read it back from the server to confirm it is really stored
+      const check = await adsDoc.get({ source: 'server' });
+      const savedCount = (check.exists && check.data().slides) ? check.data().slides.length : 0;
+      if(savedCount !== validSlides.length) throw new Error('verify-mismatch');
+      slides = validSlides;
+      markClean();
+      renderSlides();
+      toast('Saved ✓ — ' + savedCount + ' slide' + (savedCount === 1 ? '' : 's') + ' live on your shop page');
+    }catch(e){
+      console.error('banner save error', e);
+      const code = e && e.code;
+      if(code === 'permission-denied') toast('Not allowed to save — check your Firestore rules');
+      else if(code === 'invalid-argument') toast('Images are too large — try smaller pictures');
+      else toast('Could not save — check your connection and try again');
+    }
+    btn.disabled = false; btn.textContent = label;
   });
 
   adsDoc.get().then(doc => {
@@ -213,14 +260,11 @@
   }).catch(e => console.error(e));
 
   // ---------- Auth ----------
-  // Usernames are labels/roles only. The real secret is the D1 Worker
-  // STAFF_API_KEY and is entered at login; it is intentionally not committed.
   const CREDENTIALS = {
-    'Buddies&bites': { role: 'master', label: 'Master Admin' },
-    'Aman': { role: 'readonly', label: 'Aman (View only)' }
+    'Buddies&bites': { password: 'Buddies@519', role: 'master', label: 'Master Admin' },
+    'Aman': { password: 'Aman@519', role: 'readonly', label: 'Aman (View only)' }
   };
   const AUTH_KEY = 'bnb_auth';
-  const STAFF_KEY_STORAGE_KEY = 'bnb_staff_key';
   let isReadOnly = false;
 
   function showApp(session){
@@ -231,49 +275,24 @@
     $('roleLabel').textContent = CREDENTIALS[session.username] ? CREDENTIALS[session.username].label : session.username;
   }
 
-  async function verifyStaffKey(staffKey){
-    const res = await fetch(AUTH_VERIFY_URL, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + staffKey },
-      body: '{}'
-    });
-    let body = null; try { body = await res.json(); } catch(_) {}
-    if(!res.ok || !body || !body.ok) throw new Error((body && body.error) || 'Invalid Staff API key');
-    return body.role;
-  }
-
-  $('loginBtn').addEventListener('click', async () => {
+  $('loginBtn').addEventListener('click', () => {
     const user = $('loginUser').value.trim();
-    const staffKey = $('loginPass').value.trim();
+    const pass = $('loginPass').value;
     const cred = CREDENTIALS[user];
-    if(!cred || !staffKey){
-      $('loginError').textContent = 'Enter a valid username and Staff API key';
-      return;
-    }
-    $('loginBtn').disabled = true;
-    $('loginError').textContent = 'Verifying…';
-    try {
-      const serverRole = await verifyStaffKey(staffKey);
-      if(serverRole !== cred.role){
-        throw new Error(cred.role === 'master' ? 'This key is not a Master Admin key' : 'This key is not a View-only key');
-      }
-      const session = { username: user, role: serverRole };
-      localStorage.setItem(AUTH_KEY, JSON.stringify(session));
-      localStorage.setItem(STAFF_KEY_STORAGE_KEY, staffKey);
-      showApp(session);
-    } catch(e) {
-      $('loginError').textContent = e.message || 'Invalid Staff API key';
-    } finally { $('loginBtn').disabled = false; }
+    if(!cred || cred.password !== pass){ $('loginError').textContent = 'Incorrect username or password'; return; }
+    const session = { username: user, role: cred.role };
+    localStorage.setItem(AUTH_KEY, JSON.stringify(session));
+    showApp(session);
   });
   $('loginPass').addEventListener('keydown', (e) => { if(e.key === 'Enter') $('loginBtn').click(); });
-  $('logoutLink').addEventListener('click', () => { localStorage.removeItem(AUTH_KEY); localStorage.removeItem(STAFF_KEY_STORAGE_KEY); location.reload(); });
+  $('logoutLink').addEventListener('click', () => { localStorage.removeItem(AUTH_KEY); location.reload(); });
 
   (function checkExistingSession(){
     try{
       const raw = localStorage.getItem(AUTH_KEY);
       if(raw){
         const session = JSON.parse(raw);
-        if(session && localStorage.getItem(STAFF_KEY_STORAGE_KEY) && CREDENTIALS[session.username] && CREDENTIALS[session.username].role === session.role){
+        if(session && CREDENTIALS[session.username] && CREDENTIALS[session.username].role === session.role){
           showApp(session);
           return;
         }
@@ -285,5 +304,56 @@
 
 })();
 </script>
+
+<script>
+(function(){
+  try{
+    var isStandalone = window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true;
+    if(isStandalone) return;
+
+    var isIOS = /iphone|ipad|ipod/i.test(navigator.userAgent) && !window.MSStream;
+    var deferredPrompt = null;
+
+    window.addEventListener('beforeinstallprompt', function(e){
+      e.preventDefault();
+      deferredPrompt = e;
+    });
+
+    function buildInstallBanner(){
+      if(document.getElementById('bnbInstallBanner')) return;
+      var banner = document.createElement('div');
+      banner.id = 'bnbInstallBanner';
+      banner.style.cssText = 'position:fixed;left:12px;right:12px;bottom:14px;z-index:99999;background:#572516;color:#F7F1E4;border-radius:14px;padding:13px 14px;box-shadow:0 10px 30px rgba(0,0,0,0.35);display:flex;align-items:center;gap:10px;font-family:"DM Sans",sans-serif;border:1.5px solid #C6952F;max-width:420px;margin:0 auto;';
+      banner.innerHTML =
+        '<div style="flex:1;font-size:12.5px;line-height:1.4;">' +
+          '<strong style="display:block;margin-bottom:2px;font-size:13.5px;">Install this app</strong>' +
+          '<span id="bnbInstallText">' + (isIOS ? 'Tap the Share icon below, then "Add to Home Screen".' : 'Add to your home screen for quick, full-screen access.') + '</span>' +
+        '</div>' +
+        (isIOS ? '' : '<button id="bnbInstallBtn" style="background:#C6952F;color:#2A211F;border:none;padding:9px 13px;border-radius:9px;font-weight:700;font-size:12px;cursor:pointer;white-space:nowrap;">Install</button>') +
+        '<button id="bnbInstallClose" style="background:none;border:none;color:#F7F1E4;font-size:20px;cursor:pointer;padding:0 4px;line-height:1;">×</button>';
+      document.body.appendChild(banner);
+
+      document.getElementById('bnbInstallClose').addEventListener('click', function(){ banner.remove(); });
+
+      var btn = document.getElementById('bnbInstallBtn');
+      if(btn){
+        btn.addEventListener('click', function(){
+          if(deferredPrompt){
+            deferredPrompt.prompt();
+            deferredPrompt.userChoice.then(function(){ deferredPrompt = null; banner.remove(); });
+          } else {
+            document.getElementById('bnbInstallText').textContent = 'Open your browser menu (⋮) and tap "Install app" or "Add to Home screen".';
+          }
+        });
+      }
+    }
+
+    window.addEventListener('load', function(){
+      setTimeout(buildInstallBanner, 900);
+    });
+  }catch(e){ console.error('install banner error', e); }
+})();
+</script>
+
 </body>
 </html>
