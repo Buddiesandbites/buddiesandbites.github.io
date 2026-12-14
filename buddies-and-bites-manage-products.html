@@ -754,6 +754,8 @@
   };
   const AUTH_KEY = 'bnb_auth';
   const STAFF_KEY_STORAGE_KEY = 'bnb_staff_key';
+  // Remove credentials left by the previous persistent-storage login.
+  try { localStorage.removeItem(AUTH_KEY); localStorage.removeItem(STAFF_KEY_STORAGE_KEY); } catch (_) {}
   let isReadOnly = false;
 
   function showApp(session){
@@ -791,22 +793,22 @@
         throw new Error(cred.role === 'master' ? 'This key is not a Master Admin key' : 'This key is not a View-only key');
       }
       const session = { username: user, role: serverRole };
-      localStorage.setItem(AUTH_KEY, JSON.stringify(session));
-      localStorage.setItem(STAFF_KEY_STORAGE_KEY, staffKey);
+      sessionStorage.setItem(AUTH_KEY, JSON.stringify(session));
+      sessionStorage.setItem(STAFF_KEY_STORAGE_KEY, staffKey);
       showApp(session);
     } catch(e) {
       $('loginError').textContent = e.message || 'Invalid Staff API key';
     } finally { $('loginBtn').disabled = false; }
   });
   $('loginPass').addEventListener('keydown', (e) => { if(e.key === 'Enter') $('loginBtn').click(); });
-  $('logoutLink').addEventListener('click', () => { localStorage.removeItem(AUTH_KEY); localStorage.removeItem(STAFF_KEY_STORAGE_KEY); location.reload(); });
+  $('logoutLink').addEventListener('click', () => { sessionStorage.removeItem(AUTH_KEY); sessionStorage.removeItem(STAFF_KEY_STORAGE_KEY); location.reload(); });
 
   (function checkExistingSession(){
     try{
-      const raw = localStorage.getItem(AUTH_KEY);
+      const raw = sessionStorage.getItem(AUTH_KEY);
       if(raw){
         const session = JSON.parse(raw);
-        if(session && localStorage.getItem(STAFF_KEY_STORAGE_KEY) && CREDENTIALS[session.username] && CREDENTIALS[session.username].role === session.role){
+        if(session && sessionStorage.getItem(STAFF_KEY_STORAGE_KEY) && CREDENTIALS[session.username] && CREDENTIALS[session.username].role === session.role){
           showApp(session);
           return;
         }
