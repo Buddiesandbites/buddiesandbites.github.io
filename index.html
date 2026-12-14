@@ -689,7 +689,7 @@
   const productsCol = db.collection('products');
   const ordersCol = db.collection('orders');
   const configDoc = db.collection('meta').doc('shopConfig');
-  const adsDoc = db.collection('meta').doc('adsBanner');
+
   const counterRef = db.collection('meta').doc('orderCounter');
   const customCounterRef = db.collection('meta').doc('customRequestCounter');
 
@@ -789,11 +789,24 @@
     }
   }
 
-  // Live listener: the banner updates by itself whenever you save a new one in Ads Manager
-  adsDoc.onSnapshot(doc => {
-    const slides = (doc.exists && doc.data().slides ? doc.data().slides : []).filter(s => s && s.image).slice(0, 3);
-    renderAdsBanner(slides);
-  }, err => console.error('banner sync error', err));
+  // Load banners from the same Cloudflare D1 API used by Ads Manager.
+  const BANNER_API_URL = 'https://buddiesandbites-d1-api.buddiesandbites.workers.dev/api/meta/adsBanner';
+  async function loadAdsBanner(){
+    try{
+      const response = await fetch(BANNER_API_URL, { cache: 'no-store' });
+      if(!response.ok) throw new Error('Banner API HTTP ' + response.status);
+      const result = await response.json();
+      const slides = (result && result.ok && result.document && result.document.data && Array.isArray(result.document.data.slides)
+        ? result.document.data.slides : []).filter(s => s && s.image).slice(0, 3);
+      renderAdsBanner(slides);
+    }catch(err){
+      console.error('banner sync error', err);
+      renderAdsBanner([]);
+    }
+  }
+  loadAdsBanner();
+  // Refresh periodically so changes made in Ads Manager appear without a page reload.
+  setInterval(loadAdsBanner, 30000);
 
   // ---------- AI Chat widget ----------
   const geminiConfigDoc = db.collection('meta').doc('geminiConfig');
