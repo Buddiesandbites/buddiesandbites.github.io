@@ -473,25 +473,46 @@ export default {
         }));
 
         try {
-          const geminiRes = await fetch(
-            "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.6-flash:generateContent",
-            {
-              method: "POST",
-              headers: { "Content-Type": "application/json", "x-goog-api-key": apiKey },
-              body: JSON.stringify({
-                systemInstruction: { parts: [{ text: systemPrompt }] },
-                contents: sanitizedContents
-              })
-            }
-          );
+          // Try the current primary model first, then a lighter fallback.
+          // Retry only temporary capacity/rate-limit responses.
+          const models = ["gemini-3.8-flash", "gemini-3.5-flash-lite"];
+          let lastStatus = 502;
+          let lastError = "";
 
-          const geminiText = await geminiRes.text();
-          if (!geminiRes.ok) {
-            console.error("Gemini shop-chat error", geminiRes.status, geminiText.slice(0, 500));
-            return bad("AI request failed", 502);
+          for (const model of models) {
+            for (let attempt = 0; attempt < 2; attempt++) {
+              const geminiRes = await fetch(
+                `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,
+                {
+                  method: "POST",
+                  headers: { "Content-Type": "application/json", "x-goog-api-key": apiKey },
+                  body: JSON.stringify({
+                    systemInstruction: { parts: [{ text: systemPrompt }] },
+                    contents: sanitizedContents
+                  })
+                }
+              );
+
+              const geminiText = await geminiRes.text();
+              if (geminiRes.ok) {
+                return new Response(geminiText, { status: 200, headers: JSON_HEADERS });
+              }
+
+              lastStatus = geminiRes.status;
+              lastError = geminiText;
+              console.error("Gemini shop-chat error", model, geminiRes.status, geminiText.slice(0, 500));
+
+              if (![429, 503, 504].includes(geminiRes.status)) {
+                return bad("AI request failed", 502);
+              }
+              if (attempt === 0) {
+                await new Promise(resolve => setTimeout(resolve, 700));
+              }
+            }
           }
 
-          return new Response(geminiText, { status: 200, headers: JSON_HEADERS });
+          console.error("Gemini shop-chat exhausted model fallbacks", lastStatus, lastError.slice(0, 500));
+          return bad("Our chat assistant is temporarily busy. Please try again shortly.", 503);
         } catch (error) {
           console.error("Gemini shop-chat fetch failed", error?.message || String(error));
           return bad("AI request failed", 502);
