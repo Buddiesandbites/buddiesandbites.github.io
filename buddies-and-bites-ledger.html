@@ -561,7 +561,7 @@
   function syncApiHeaders(){
     const headers = {'Content-Type':'application/json'};
     try{
-      const key = window.localStorage && localStorage.getItem('bnb_staff_key');
+      const key = window.sessionStorage && sessionStorage.getItem('bnb_staff_key');
       if(key) headers.Authorization = 'Bearer ' + key;
     }catch(_){}
     return headers;
@@ -1745,6 +1745,8 @@
   };
   const AUTH_KEY = 'bnb_auth';
   const STAFF_KEY_STORAGE_KEY = 'bnb_staff_key';
+  // Remove credentials left by the previous persistent-storage login.
+  try { localStorage.removeItem(AUTH_KEY); localStorage.removeItem(STAFF_KEY_STORAGE_KEY); } catch (_) {}
   let isReadOnly = false;
 
   function applyRoleRestrictions(){
@@ -1788,8 +1790,8 @@
         throw new Error(cred.role === 'master' ? 'This key is not a Master Admin key' : 'This key is not a View-only key');
       }
       const session = { username: user, role: serverRole };
-      localStorage.setItem(AUTH_KEY, JSON.stringify(session));
-      localStorage.setItem(STAFF_KEY_STORAGE_KEY, staffKey);
+      sessionStorage.setItem(AUTH_KEY, JSON.stringify(session));
+      sessionStorage.setItem(STAFF_KEY_STORAGE_KEY, staffKey);
       showApp(session);
     } catch(e) {
       $('loginError').textContent = e.message || 'Invalid Staff API key';
@@ -1798,8 +1800,8 @@
   $('loginPass').addEventListener('keydown', (e) => { if(e.key === 'Enter') $('loginBtn').click(); });
 
   $('logoutLink').addEventListener('click', () => {
-    localStorage.removeItem(AUTH_KEY);
-    localStorage.removeItem(STAFF_KEY_STORAGE_KEY);
+    sessionStorage.removeItem(AUTH_KEY);
+    sessionStorage.removeItem(STAFF_KEY_STORAGE_KEY);
     location.reload();
   });
 
@@ -1808,8 +1810,8 @@
     // have been rotated, and an old key would otherwise leave the Ledger
     // stuck forever on "Connecting to the shared order book…".
     try{
-      const raw = localStorage.getItem(AUTH_KEY);
-      const staffKey = localStorage.getItem(STAFF_KEY_STORAGE_KEY);
+      const raw = sessionStorage.getItem(AUTH_KEY);
+      const staffKey = sessionStorage.getItem(STAFF_KEY_STORAGE_KEY);
       if(raw && staffKey){
         const session = JSON.parse(raw);
         if(session && CREDENTIALS[session.username] && CREDENTIALS[session.username].role === session.role){
@@ -1821,8 +1823,8 @@
         }
       }
     }catch(e){}
-    localStorage.removeItem(AUTH_KEY);
-    localStorage.removeItem(STAFF_KEY_STORAGE_KEY);
+    sessionStorage.removeItem(AUTH_KEY);
+    sessionStorage.removeItem(STAFF_KEY_STORAGE_KEY);
     $('loginScreen').style.display = 'flex';
     $('appRoot').style.display = 'none';
   })();
