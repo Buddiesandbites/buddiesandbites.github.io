@@ -14,7 +14,7 @@
     // on public requests too is harmless — the Worker only checks it when
     // the operation actually requires it.
     try {
-      const key = window.localStorage && localStorage.getItem(STAFF_KEY_STORAGE_KEY);
+      const key = window.sessionStorage && sessionStorage.getItem(STAFF_KEY_STORAGE_KEY);
       return key ? { Authorization: 'Bearer ' + key } : {};
     } catch (_) { return {}; }
   }
