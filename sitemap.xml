@@ -3,5 +3,11 @@
   <url>
     <loc>https://buddiesandbites.github.io/</loc>
     <changefreq>weekly</changefreq>
+    <priority>1.0</priority>
+  </url>
+  <url>
+    <loc>https://buddiesandbites.github.io/buddies-and-bites-shop.html</loc>
+    <changefreq>weekly</changefreq>
+    <priority>0.8</priority>
   </url>
 </urlset>
