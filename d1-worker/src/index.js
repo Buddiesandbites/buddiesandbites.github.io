@@ -122,13 +122,15 @@ function requireStaffRole(request, env, minimumRole = "readonly") {
 }
 
 // Decides whether a given operation requires the staff key.
-// Mirrors the access model described in README-D1-MIGRATION.md:
-//   public: reading products/reviews/menu config/visit counters; a
-//   customer creating a new order/review, or reading/updating their own
-//   customer record.
-//   staff-only: listing/editing/deleting orders, listing customers in
-//   bulk, editing products, deleting anything, editing shop config/ads
-//   banner, anything touching the push-notification collections.
+// Public checkout creates order documents only; it does not need access to
+// the customers collection. Customer records can contain personal contact
+// details, so every operation on that collection is staff-only. This avoids
+// treating an unverified document ID as proof that a requester owns a record.
+//   public: reading products/reviews/menu config/visit counters; creating
+//   new orders/reviews; updating public counters.
+//   staff-only: all customer-record access, listing/editing/deleting orders,
+//   bulk customer/order listing, editing products, deleting protected data,
+//   editing shop config/ads banner, and push-notification collections.
 // Collections whose browser-side compat shim creates new documents by
 // trying PUT first and falling back to POST on 404 (client-generated IDs —
 // see d1-firestore-compat.js DocumentReference.set()). For these, a PUT
@@ -141,6 +143,9 @@ const PUT_CREATE_PROBE_COLLECTIONS = new Set(["orders", "reviews"]);
 
 function requiresStaffKey(collection, method, id) {
   if (STAFF_ONLY_COLLECTIONS.has(collection)) return true;
+  // Customer records are not used by the public checkout flow. Require staff
+  // authentication for reads and writes, including single-document access.
+  if (collection === "customers") return true;
 
   if (method === "GET") {
     if (collection === "orders" && !id) return true; // bulk order listing (the ledger)
