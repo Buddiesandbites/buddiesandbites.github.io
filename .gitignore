@@ -1,0 +1,23 @@
+# Local environment and secrets
+.env
+.env.*
+!.env.example
+
+# Session state, credentials and private keys
+hungerbay-storage.json
+vapid-keys.json
+*.pem
+*.key
+service-account*.json
+firebase-service-account*.json
+
+# Dependencies and local tooling
+node_modules/
+.playwright/
+playwright-report/
+test-results/
+
+# Local logs and OS files
+*.log
+.DS_Store
+Thumbs.db
